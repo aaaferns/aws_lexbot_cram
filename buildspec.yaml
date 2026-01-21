@@ -1,0 +1,23 @@
+version: 0.2
+env:
+  shell: bash
+phases:
+  install:
+    commands:
+      - apt-get update
+      - apt-get install -y zip unzip
+  build:
+    commands:
+      - echo Build started on `date`
+  post_build:
+    commands:
+      - #!/bin/bash
+      - echo $CODEBUILD_RESOLVED_SOURCE_VERSION
+      - COMMIT_BELOW=$(git log -n 1 --skip 1 --format="%H")
+      - echo $COMMIT_BELOW
+      - export s3_lambda_zip_path=s3://dwif-lambda-project-artifacts/dwif-lambda-project/
+      - zip --quiet -r ./cram_lambda.zip cram_lambda.py
+      - aws s3 cp "./cram_lambda.zip" $s3_lambda_zip_path
+      - aws cloudformation deploy --template-file ./dwif-adv-cram-bot.yml --stack-name dwif-adv-cram-bot --capabilities CAPABILITY_NAMED_IAM
+      - aws lambda add-permission --function-name CRAM_lambda --statement-id chatbot-fulfillment --action "lambda:InvokeFunction" --principal "lex.amazonaws.com"
+      - echo dwif-lexbot-cram Build Finished on `date`

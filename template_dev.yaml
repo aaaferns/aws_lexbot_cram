@@ -1,0 +1,262 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Cloud Formation template for cram bot.
+
+Parameters:
+  LambdaBucketName:
+    Type: String
+    Default: "s3://aiesd-lambda-project-artifacts"
+    Description: The name S3 Bucket of the lambda function code
+
+Resources:
+  # 1. IAM role that is used by the bot at runtime
+  BotRuntimeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - lex.amazonaws.com
+                - lexv2.amazonaws.com
+                - s3.amazonaws.com
+            Action:
+              - "sts:AssumeRole"
+      Path: "/"
+      Policies:
+        - PolicyName: LexRuntimeRolePolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - "polly:SynthesizeSpeech"
+                  - "comprehend:DetectSentiment"
+                Resource: "*"
+        - PolicyName: s3Policy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Read input object
+              - Effect: "Allow"
+                Action:
+                  - "s3:GetObject"
+                Resource: !Sub "arn:aws:s3:::${LambdaBucketName}/*"
+        - PolicyName: CloudWatchPolicy
+          PolicyDocument:
+            Version: 2012-10-17
+            Statement:
+              - Effect: Allow
+                Action:
+                  - "logs:CreateLogStream"
+                  - "logs:PutLogEvents"
+                Resource: "*"
+  CRAMBot:
+    DependsOn: BotRuntimeRole # The role created in the previous step
+    Type: AWS::Lex::Bot
+    Properties:
+      Name: "CRAMBot"
+      Description: "Bot to challenge user response"
+      RoleArn: !GetAtt BotRuntimeRole.Arn
+      #For each Amazon Lex bot created with the Amazon Lex Model Building Service, you must specify whether your use of Amazon Lex
+      #is related to a website, program, or other application that is directed or targeted, in whole or in part, to children under
+      #age 13 and subject to the Children's Online Privacy Protection Act (COPPA) by specifying true or false in the
+      #childDirected field.
+      DataPrivacy:
+        ChildDirected: false
+      IdleSessionTTLInSeconds: 300
+      #EnableCodeHookInvocation: true
+      BotLocales:
+        - LocaleId: "en_US"
+          Description: "en US locale"
+          NluConfidenceThreshold: 0.40
+          VoiceSettings:
+            VoiceId: "Matthew"
+          Intents:
+            - Name: "challengeResponse"
+              Description: "Intent to enter employeeId challenge"
+              #DialogCodeHook:
+              #  Enabled: true
+              FulfillmentCodeHook:
+                Enabled: true
+              SampleUtterances:
+                - Utterance: "{employeeId}"
+                - Utterance: "cram"
+              # IntentConfirmationSetting:
+              #   PromptSpecification:
+              #     MessageGroupsList:
+              #       - Message:
+              #           PlainTextMessage:
+              #             Value: "Okay, I have your employeeId confirmed"
+              #     MaxRetries: 3
+              #     AllowInterrupt: false
+              #   DeclinationResponse:
+              #     MessageGroupsList:
+              #       - Message:
+              #           PlainTextMessage:
+              #             Value: "Please try to enter your correct employeeId"
+              #     AllowInterrupt: false
+              SlotPriorities:
+                - Priority: 1
+                  SlotName: ConnectEmployeeID
+                - Priority: 2
+                  SlotName: employeeId
+                - Priority: 3
+                  SlotName: empIdRetryCounter
+                - Priority: 4
+                  SlotName: authStatus
+              Slots:
+                - Name: "ConnectEmployeeID"
+                  Description: "ConnectEmployeeID"
+                  SlotTypeName: "AMAZON.AlphaNumeric"
+                  ValueElicitationSetting:
+                    DefaultValueSpecification:
+                      DefaultValueList:
+                        - DefaultValue:  "123"
+                    SlotConstraint: "Optional"
+                    #SlotConstraint: "Required"
+                    PromptSpecification:
+                      MessageGroupsList:
+                        - Message:
+                            PlainTextMessage:
+                              Value: "Please enter your Connect Employee I D"
+                      MaxRetries: 2
+                      AllowInterrupt: false
+                - Name: "employeeId"
+                  Description: "Caller Employee Id"
+                  SlotTypeName: "AMAZON.AlphaNumeric"
+                  #EnableCodeHookInvocation: true
+                  ValueElicitationSetting:
+                    #SlotConstraint: "Required"
+                    SlotConstraint: "Required"
+                    #EnableCodeHookInvocation: true
+                    SlotCaptureSetting:
+                      CodeHook: 
+                        EnableCodeHookInvocation: true
+                        IsActive: true
+                        PostCodeHookSpecification:
+                          SuccessNextStep: 
+                            DialogAction: 
+                              Type: "FulfillIntent"
+                      CaptureConditional:
+                        DefaultBranch:
+                          NextStep:
+                            DialogAction:
+                              Type: "InvokeDialogCodeHook"
+                        ConditionalBranches:
+                          - Name: "Branch1"
+                            Condition:
+                              ExpressionString: '{ConnectEmployeeID} = ""'
+                            Response:
+                              AllowInterrupt: false
+                              MessageGroupsList:
+                                - Message:
+                                    PlainTextMessage:
+                                      Value: " "
+                            NextStep:
+                              DialogAction:
+                                Type: "InvokeDialogCodeHook"
+                        IsActive: true
+                    #EnableCodeHookInvocation: true
+                    PromptSpecification:
+                      MessageGroupsList:
+                        - Message:
+                            PlainTextMessage:
+                              Value: "Please enter your Employee I D"
+                      MaxRetries: 2
+                      AllowInterrupt: false
+                - Name: "empIdRetryCounter"
+                  Description: "empIdRetryCounter"
+                  SlotTypeName: "AMAZON.Number"
+                  ValueElicitationSetting:
+                    DefaultValueSpecification:
+                      DefaultValueList:
+                        - DefaultValue:  "0"
+                    #SlotConstraint: "Required"
+                    SlotConstraint: "Optional"
+                    PromptSpecification:
+                      MessageGroupsList:
+                        - Message:
+                            PlainTextMessage:
+                              Value: "Retry Counter"
+                      MaxRetries: 2
+                      AllowInterrupt: false
+                - Name: "authStatus"
+                  Description: "Authentication Status"
+                  SlotTypeName: "AMAZON.Confirmation"
+                  
+                  ValueElicitationSetting:
+                    DefaultValueSpecification:
+                      DefaultValueList:
+                        - DefaultValue: "No"
+                      #SlotConstraint: "Required"
+                    SlotConstraint: "Optional"
+                    PromptSpecification:
+                      MessageGroupsList:
+                        - Message:
+                            PlainTextMessage:
+                              Value: "Authentication Status"
+                      MaxRetries: 2
+                      AllowInterrupt: false
+            - Name: "FallbackIntent"
+              Description: "Default intent when no other intent matches"
+              ParentIntentSignature: "AMAZON.FallbackIntent"
+  #The initial version
+  CRAMInitialVersion:
+    DependsOn: CRAMBot
+    Type: AWS::Lex::BotVersion
+    Properties:
+      BotId: !Ref CRAMBot
+      BotVersionLocaleSpecification:
+        - LocaleId: en_US
+          BotVersionLocaleDetails:
+            SourceBotVersion: DRAFT
+      Description: CRAM Bot initial version
+  #Updated version with lambda function
+  CRAMVersionWithLambda:
+    DependsOn: CRAMInitialVersion
+    Type: AWS::Lex::BotVersion
+    Properties:
+      BotId: !Ref CRAMBot
+      BotVersionLocaleSpecification:
+        - LocaleId: en_US
+          BotVersionLocaleDetails:
+            SourceBotVersion: DRAFT
+      Description: CRAM Bot with a lambda function
+
+  CRAMDemoAlias:
+    Type: AWS::Lex::BotAlias
+    Properties:
+      BotId: !Ref CRAMBot
+      BotAliasName: "CRAMDemoAlias"
+      BotVersion: !GetAtt CRAMVersionWithLambda.BotVersion
+      # Remove BotAliasLocaleSettings if you aren't concerned with Lambda setup.
+      # If you are you can modify the LambdaArn below to get started.
+      BotAliasLocaleSettings:
+        - LocaleId: en_US
+          BotAliasLocaleSetting:
+            Enabled: true
+            CodeHookSpecification:
+              LambdaCodeHook:
+                CodeHookInterfaceVersion: "1.0"
+                LambdaArn: !GetAtt CRAMBotFunction.Arn
+
+  CRAMBotFunction:
+    DependsOn: BotRuntimeRole # So that the Lambda function is ready before the bot deployment
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: CRAM_lambda
+      Runtime: python3.11
+      Timeout: 25
+      Handler: cram_lambda.lambda_handler
+      CodeUri: s3://${LambdaBucketName}/aiesd-cram-lambda/cram_lambda.zip
+
+  LexInvokeLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: "lambda:InvokeFunction"
+      FunctionName: !GetAtt CRAMBotFunction.Arn
+      Principal: "lexv2.amazonaws.com"
+      SourceArn: !GetAtt CRAMDemoAlias.Arn

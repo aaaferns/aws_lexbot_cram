@@ -1,0 +1,14 @@
+[
+    {
+        "ParameterKey": "TenantAcronym",
+        "ParameterValue": "demo"
+    },
+    {
+        "ParameterKey": "DeploymentVer",
+        "ParameterValue": "v1"
+    },
+    {
+        "ParameterKey": "LambdaBucketName",
+        "ParameterValue": "s3://dwifdemo-lambda-project-artifacts"
+    }
+]
